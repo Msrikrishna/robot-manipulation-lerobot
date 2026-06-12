@@ -27,7 +27,10 @@ from transformers import (
     Sam2Processor,
 )
 
-GDINO_MODEL = "IDEA-Research/grounding-dino-base"
+GDINO_MODELS = {
+    "gdino-base": "IDEA-Research/grounding-dino-base",
+    "gdino-tiny": "IDEA-Research/grounding-dino-tiny",
+}
 SAM_MODELS = {
     "sam2-large":     "facebook/sam2-hiera-large",
     "sam2-base-plus": "facebook/sam2-hiera-base-plus",
@@ -45,12 +48,13 @@ _PALETTE = [
 _cache = {}
 
 
-def gdino():
-    if "gdino" not in _cache:
-        proc = AutoProcessor.from_pretrained(GDINO_MODEL)
-        model = AutoModelForZeroShotObjectDetection.from_pretrained(GDINO_MODEL).to(DEVICE)
-        _cache["gdino"] = (proc, model)
-    return _cache["gdino"]
+def get_gdino(model_key="gdino-base"):
+    if model_key not in _cache:
+        model_id = GDINO_MODELS.get(model_key, GDINO_MODELS["gdino-base"])
+        proc = AutoProcessor.from_pretrained(model_id)
+        model = AutoModelForZeroShotObjectDetection.from_pretrained(model_id).to(DEVICE)
+        _cache[model_key] = (proc, model)
+    return _cache[model_key]
 
 
 def get_sam(model_key):
@@ -64,8 +68,8 @@ def get_sam(model_key):
 
 
 # ---- inference helpers ----------------------------------------------------
-def gdino_boxes(image_pil, prompt, box_thr, text_thr):
-    proc, model = gdino()
+def _gdino_infer(image_pil, prompt, box_thr, text_thr, model_key):
+    proc, model = get_gdino(model_key)
     text = prompt.lower().strip()
     if not text.endswith("."):
         text += "."
@@ -77,6 +81,41 @@ def gdino_boxes(image_pil, prompt, box_thr, text_thr):
         target_sizes=[image_pil.size[::-1]],
     )[0]
     return res["boxes"].float().cpu(), res["scores"].float().cpu()
+
+
+def gdino_boxes(image_pil, prompt, box_thr, text_thr, model_key="gdino-base",
+                sahi=False, slice_size=512, overlap=0.2):
+    if not sahi:
+        return _gdino_infer(image_pil, prompt, box_thr, text_thr, model_key)
+
+    W, H = image_pil.size
+    stride = int(slice_size * (1 - overlap))
+    all_boxes, all_scores = [], []
+
+    for y0 in range(0, H, stride):
+        for x0 in range(0, W, stride):
+            x1 = min(x0 + slice_size, W)
+            y1 = min(y0 + slice_size, H)
+            patch = image_pil.crop((x0, y0, x1, y1))
+            boxes, scores = _gdino_infer(patch, prompt, box_thr, text_thr, model_key)
+            if len(boxes):
+                # translate patch coords back to full image
+                offsets = torch.tensor([x0, y0, x0, y0], dtype=torch.float32)
+                all_boxes.append(boxes + offsets)
+                all_scores.append(scores)
+
+    if not all_boxes:
+        return torch.zeros((0, 4)), torch.zeros(0)
+
+    boxes = torch.cat(all_boxes)
+    scores = torch.cat(all_scores)
+    # clip to image bounds
+    boxes[:, 0].clamp_(0, W); boxes[:, 2].clamp_(0, W)
+    boxes[:, 1].clamp_(0, H); boxes[:, 3].clamp_(0, H)
+    # NMS to merge overlapping cross-patch detections
+    from torchvision.ops import nms
+    keep = nms(boxes, scores, iou_threshold=0.5)
+    return boxes[keep], scores[keep]
 
 
 def sam_masks(image_pil, boxes, model_key):
@@ -153,7 +192,8 @@ def encode_image(bgr):
 
 
 def run_masks(image_pil, p):
-    boxes, scores = gdino_boxes(image_pil, p.prompt, p.box_thr, p.text_thr)
+    boxes, scores = gdino_boxes(image_pil, p.prompt, p.box_thr, p.text_thr,
+                               p.gdino_model, p.sahi, p.slice_size, p.sahi_overlap)
     n_raw = len(boxes)
     masks = sam_masks(image_pil, boxes, p.sam_model)
     h, w = image_pil.size[1], image_pil.size[0]
@@ -240,7 +280,8 @@ def run_sam_raw(image_pil, p):
 
 
 def run_boxes(image_pil, p):
-    boxes, scores = gdino_boxes(image_pil, p.prompt, p.box_thr, p.text_thr)
+    boxes, scores = gdino_boxes(image_pil, p.prompt, p.box_thr, p.text_thr,
+                               p.gdino_model, p.sahi, p.slice_size, p.sahi_overlap)
     n_raw = len(boxes)
     bgr = cv2.cvtColor(np.array(image_pil), cv2.COLOR_RGB2BGR)
     dets = []
@@ -267,6 +308,10 @@ class Params(BaseModel):
     dedup: bool = True
     iou_thr: float = 0.5
     grid_size: int = 12
+    gdino_model: str = "gdino-base"
+    sahi: bool = False
+    slice_size: int = 512
+    sahi_overlap: float = 0.2
 
 
 app = FastAPI(title="book detection tuner")
@@ -346,14 +391,33 @@ HTML = r"""<!doctype html>
 
     <h3>3. Settings</h3>
 
-    <label>Prompt</label>
-    <input id="prompt" type="text" value="book.">
+    <div id="dino-settings">
+      <label>GDINO model</label>
+      <select id="gdino_model" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#11141c;color:var(--ink)">
+        <option value="gdino-base">Grounding DINO Base</option>
+        <option value="gdino-tiny">Grounding DINO Tiny (faster)</option>
+      </select>
 
-    <label>Box threshold <span class="val" id="v-box">0.18</span></label>
-    <input id="box_thr" type="range" min="0" max="0.6" step="0.01" value="0.18">
+      <label>Prompt</label>
+      <input id="prompt" type="text" value="book.">
 
-    <label>Text threshold <span class="val" id="v-text">0.15</span></label>
-    <input id="text_thr" type="range" min="0" max="0.6" step="0.01" value="0.15">
+      <label>Box threshold <span class="val" id="v-box">0.18</span></label>
+      <input id="box_thr" type="range" min="0" max="0.6" step="0.01" value="0.18">
+
+      <label>Text threshold <span class="val" id="v-text">0.15</span></label>
+      <input id="text_thr" type="range" min="0" max="0.6" step="0.01" value="0.15">
+
+      <label class="row" style="margin-top:14px"><span>SAHI slicing</span>
+        <input id="sahi" type="checkbox"></label>
+
+      <div id="sahi-settings" class="dim">
+        <label>Slice size (px) <span class="val" id="v-slice">512</span></label>
+        <input id="slice_size" type="range" min="1" max="1024" step="1" value="512">
+
+        <label>Overlap <span class="val" id="v-overlap">0.20</span></label>
+        <input id="sahi_overlap" type="range" min="0" max="0.5" step="0.05" value="0.2">
+      </div>
+    </div>
 
     <div id="raw-settings">
       <label>Grid size <span class="val" id="v-grid">12</span></label>
@@ -405,11 +469,11 @@ let imageData=null, mode="boxes";
 const $=id=>document.getElementById(id);
 const drop=$("drop"), file=$("file"), go=$("go");
 
-const links={box_thr:"v-box",text_thr:"v-text",mask_iou:"v-mask",min_area:"v-area",grid_size:"v-grid",iou_thr:"v-iou"};
+const links={box_thr:"v-box",text_thr:"v-text",mask_iou:"v-mask",min_area:"v-area",grid_size:"v-grid",iou_thr:"v-iou",slice_size:"v-slice",sahi_overlap:"v-overlap"};
 for(const [id,lab] of Object.entries(links)){
   const f=()=>{ let v=parseFloat($(id).value);
     if(id==="min_area") $(lab).textContent=(v*100).toFixed(2);
-    else if(id==="grid_size") $(lab).textContent=v.toFixed(0);
+    else if(id==="grid_size"||id==="slice_size") $(lab).textContent=v.toFixed(0);
     else $(lab).textContent=v.toFixed(2); };
   $(id).addEventListener("input",f); f();
 }
@@ -430,9 +494,13 @@ function setMode(m){ mode=m;
   $("m-boxes").classList.toggle("on", m==="boxes");
   $("m-sam-raw").classList.toggle("on", m==="sam_raw");
   $("m-masks").classList.toggle("on", m==="masks");
+  $("dino-settings").classList.toggle("dim", m==="sam_raw");
   $("raw-settings").classList.toggle("dim", m!=="sam_raw");
   $("sam-settings").classList.toggle("dim", m!=="masks");
 }
+$("sahi").addEventListener("change", ()=>{
+  $("sahi-settings").classList.toggle("dim", !$("sahi").checked);
+});
 $("m-boxes").onclick=()=>setMode("boxes");
 $("m-sam-raw").onclick=()=>setMode("sam_raw");
 $("m-masks").onclick=()=>setMode("masks");
@@ -444,11 +512,14 @@ go.onclick=async()=>{
   $("hint").textContent="Running inference… (first call loads models, can take a minute)";
   try{
     const body={image:imageData, mode,
-      sam_model:$("sam_model").value, prompt:$("prompt").value,
+      gdino_model:$("gdino_model").value, sam_model:$("sam_model").value,
+      prompt:$("prompt").value,
       box_thr:+$("box_thr").value, text_thr:+$("text_thr").value,
       mask_iou:+$("mask_iou").value, min_area:+$("min_area").value,
       containment:$("containment").checked, dedup:$("dedup").checked,
-      iou_thr:+$("iou_thr").value, grid_size:+$("grid_size").value};
+      iou_thr:+$("iou_thr").value, grid_size:+$("grid_size").value,
+      sahi:$("sahi").checked, slice_size:+$("slice_size").value,
+      sahi_overlap:+$("sahi_overlap").value};
     const r=await fetch("/api/detect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const d=await r.json();
     if(d.error){ $("out").innerHTML='<span style="color:#f66">'+d.error+'</span>'; throw new Error(d.error); }
