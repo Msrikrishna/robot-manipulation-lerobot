@@ -3,15 +3,15 @@ Move the SO101 gripper by a delta offset from its current position in 3D space.
 
 Usage:
     # Move 5cm forward, 3cm up:
-    python grasp/move_to_point.py --port /dev/tty.usbmodem5AB01799231 --dx 0.05 --dz 0.03
+    python grasp/move_to_point.py --port /dev/tty.usbmodem5AB01799231 --dx 5 --dz 3
 
     # Move 10cm left:
-    python grasp/move_to_point.py --port ... --dy 0.10
+    python grasp/move_to_point.py --port ... --dy 10
 
     # Dry run (print IK result, don't move):
-    python grasp/move_to_point.py --port ... --dx 0.05 --dz 0.03 --dry_run
+    python grasp/move_to_point.py --port ... --dx 5 --dz 3 --dry_run
 
-Deltas are in meters in the robot base frame:
+Deltas are in cm in the robot base frame:
     dx = forward/back   dy = left/right   dz = up/down
 
 Orientation (gripper pointing down) is preserved from the current pose.
@@ -51,13 +51,19 @@ def move_to_joints(robot, target_joints, current_joints, steps=30, step_delay=0.
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", required=True, help="SO101 follower serial port")
-    parser.add_argument("--dx", type=float, default=0.0, help="Delta X in meters (forward/back)")
-    parser.add_argument("--dy", type=float, default=0.0, help="Delta Y in meters (left/right)")
-    parser.add_argument("--dz", type=float, default=0.0, help="Delta Z in meters (up/down)")
+    parser.add_argument("--robot_id", default="so101", help="Calibration id (loads calibration/robots/so101_follower/<id>.json)")
+    parser.add_argument("--dx", type=float, default=0.0, help="Delta X in cm (forward/back)")
+    parser.add_argument("--dy", type=float, default=0.0, help="Delta Y in cm (left/right)")
+    parser.add_argument("--dz", type=float, default=0.0, help="Delta Z in cm (up/down)")
     parser.add_argument("--steps", type=int, default=30, help="Interpolation steps")
     parser.add_argument("--step_delay", type=float, default=0.05, help="Seconds between steps")
     parser.add_argument("--dry_run", action="store_true", help="Print IK result, don't move")
     args = parser.parse_args()
+
+    # CLI deltas are in cm; convert to meters for kinematics
+    args.dx /= 100.0
+    args.dy /= 100.0
+    args.dz /= 100.0
 
     from lerobot.model.kinematics import RobotKinematics
     from lerobot.robots.so101_follower.so101_follower import SO101Follower
@@ -65,7 +71,8 @@ def main():
 
     kin = RobotKinematics(URDF_PATH, target_frame_name="gripper_frame_link")
 
-    cfg = SO101FollowerConfig(port=args.port, id="follower", use_degrees=True)
+    cfg = SO101FollowerConfig(port=args.port, id=args.robot_id, use_degrees=True,
+                              disable_torque_on_disconnect=False)
     robot = SO101Follower(cfg)
     robot.connect()
     print("Connected.")
