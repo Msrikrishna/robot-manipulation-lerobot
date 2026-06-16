@@ -50,6 +50,7 @@ def build_recording_command(config, request: RecordingRequest) -> list[str]:
             f"--dataset.num_episodes={request.num_episodes}",
             f"--dataset.episode_time_s={request.episode_time_s}",
             f"--dataset.reset_time_s={request.reset_time_s}",
+            f"--dataset.push_to_hub={str(request.push_to_hub).lower()}",
             f"--display_data={str(request.display_data).lower()}",
             *(["--resume=true"] if request.resume else []),
         ]
@@ -78,6 +79,7 @@ def build_recording_command(config, request: RecordingRequest) -> list[str]:
             f"--dataset.num_episodes={request.num_episodes}",
             f"--dataset.episode_time_s={request.episode_time_s}",
             f"--dataset.reset_time_s={request.reset_time_s}",
+            f"--dataset.push_to_hub={str(request.push_to_hub).lower()}",
             f"--display_data={str(request.display_data).lower()}",
             *(["--resume=true"] if request.resume else []),
         ]

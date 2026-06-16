@@ -18,6 +18,10 @@ class RecordingRequest(BaseModel):
         False,
         description="Resume an existing dataset, appending new episodes after the last one",
     )
+    push_to_hub: bool = Field(
+        False,
+        description="Push the recorded dataset to HuggingFace after recording (default off)",
+    )
 
 
 class RecordingResponse(BaseModel):

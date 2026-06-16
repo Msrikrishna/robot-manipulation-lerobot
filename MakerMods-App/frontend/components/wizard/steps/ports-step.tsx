@@ -37,9 +37,13 @@ export function PortsStep() {
   const roles =
     state.robotMode === "bimanual" ? BIMANUAL_PORT_ROLES : SINGLE_PORT_ROLES;
 
-  const allAssigned = roles.every(
-    (role) => state.portAssignments[role] && state.portAssignments[role] !== ""
-  );
+  // Leader arms are only needed for teleoperation, not inference. Don't require
+  // a leader port to advance — users running inference-only can skip it.
+  const allAssigned = roles
+    .filter((role) => !role.includes("leader"))
+    .every(
+      (role) => state.portAssignments[role] && state.portAssignments[role] !== ""
+    );
 
   async function scanPorts() {
     setScanning(true);

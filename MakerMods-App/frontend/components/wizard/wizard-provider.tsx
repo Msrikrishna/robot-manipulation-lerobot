@@ -69,13 +69,16 @@ function computeCompletedSteps(state: WizardState): boolean[] {
   // Step 0: Robot Type
   completed[0] = state.robotMode !== null;
 
-  // Step 1: Ports - all required roles assigned
+  // Step 1: Ports - all required roles assigned. Leader arms are only needed for
+  // teleoperation, not inference, so they are optional for step completion.
   if (state.robotMode) {
     const roles =
       state.robotMode === "single" ? SINGLE_PORT_ROLES : BIMANUAL_PORT_ROLES;
-    completed[1] = roles.every(
-      (role) => state.portAssignments[role] && state.portAssignments[role] !== ""
-    );
+    completed[1] = roles
+      .filter((role) => !role.includes("leader"))
+      .every(
+        (role) => state.portAssignments[role] && state.portAssignments[role] !== ""
+      );
   }
 
   // Step 2: Cameras - optional, but must visit the step first
@@ -84,10 +87,13 @@ function computeCompletedSteps(state: WizardState): boolean[] {
 
   // Step 3: Calibration - all roles have a selection
   if (state.robotMode) {
-    const calRoles =
+    // Leader calibration is only needed for teleoperation, not inference, so it
+    // is optional for step completion.
+    const calRoles = (
       state.robotMode === "single"
         ? ["follower", "leader"]
-        : ["left_follower", "right_follower", "left_leader", "right_leader"];
+        : ["left_follower", "right_follower", "left_leader", "right_leader"]
+    ).filter((role) => !role.includes("leader"));
     const allSelected = calRoles.every((role) => {
       const sel = state.calibrationSelections[role];
       if (sel === undefined || sel === null) return false;

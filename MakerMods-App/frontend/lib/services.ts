@@ -146,6 +146,7 @@ export const services = {
         reset_time_s: config.resetTimeS,
         display_data: config.displayData,
         resume,
+        push_to_hub: config.pushToHub,
       }),
     });
   },

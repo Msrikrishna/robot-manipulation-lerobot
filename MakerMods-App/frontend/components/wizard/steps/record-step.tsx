@@ -604,7 +604,7 @@ export function RecordStep() {
       if (!hfStatus?.username) {
         throw new Error("Not logged in to HuggingFace");
       }
-      const fullRepoId = `${hfStatus.username}/makermods_${suffix}`;
+      const fullRepoId = `${hfStatus.username}/${suffix}`;
       // Save current wizard state (ports, cameras, calibration) to backend config
       await services.saveConfig(state);
       // Release any MJPEG camera streams so the recording subprocess can access them
@@ -792,6 +792,20 @@ export function RecordStep() {
               disabled={isRunning}
             />
             <Label htmlFor="display-data">Display data while recording</Label>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Switch
+              id="push-to-hub"
+              checked={config.pushToHub}
+              onCheckedChange={(checked) =>
+                updateConfig({ pushToHub: checked })
+              }
+              disabled={isRunning}
+            />
+            <Label htmlFor="push-to-hub">
+              Push dataset to HuggingFace after recording
+            </Label>
           </div>
 
           {/* Advanced settings (collapsible) */}

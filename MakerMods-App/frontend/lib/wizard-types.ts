@@ -30,6 +30,7 @@ export interface RecordingConfig {
   episodeTimeS: number;
   resetTimeS: number;
   displayData: boolean;
+  pushToHub: boolean;
   cameraFps: number;
   cameraWidth: number;
   cameraHeight: number;
@@ -264,6 +265,7 @@ export const INITIAL_RECORDING_CONFIG: RecordingConfig = {
   episodeTimeS: 60,
   resetTimeS: 10,
   displayData: true,
+  pushToHub: false,
   cameraFps: 30,
   cameraWidth: 640,
   cameraHeight: 480,

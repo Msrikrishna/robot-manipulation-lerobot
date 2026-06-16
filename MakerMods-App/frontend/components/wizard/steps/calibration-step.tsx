@@ -588,13 +588,17 @@ export function CalibrationStep() {
   const calPaths = state.robotMode ? getCalibrationPaths(state.robotMode) : [];
   const isBimanual = state.robotMode === "bimanual";
 
-  const allSelected = calPaths.every((p) => {
-    const sel = state.calibrationSelections[p.role];
-    if (sel === undefined || sel === null) return false;
-    if (sel === "new")
-      return (state.newCalibrationNames[p.role] || "").trim() !== "";
-    return true;
-  });
+  // Leader calibration is only needed for teleoperation, not inference. Don't
+  // require it to advance — inference-only users can skip the leader arm.
+  const allSelected = calPaths
+    .filter((p) => !p.role.includes("leader"))
+    .every((p) => {
+      const sel = state.calibrationSelections[p.role];
+      if (sel === undefined || sel === null) return false;
+      if (sel === "new")
+        return (state.newCalibrationNames[p.role] || "").trim() !== "";
+      return true;
+    });
 
   const validation = isBimanual
     ? validateBimanualCalibrationNames(state.calibrationSelections, state.newCalibrationNames)
