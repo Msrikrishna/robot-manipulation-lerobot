@@ -61,7 +61,9 @@ async def list_cameras(exclude_builtin: bool = False):
         # Stop any active MJPEG streams first — the scan opens cv2.VideoCapture
         # for each index, which conflicts with streams in the same process.
         await asyncio.to_thread(_stop_all_streams)
-        return await asyncio.to_thread(camera_scanner.list_cameras, exclude_builtin)
+        return await asyncio.to_thread(
+            lambda: camera_scanner.list_cameras(exclude_builtin=exclude_builtin)
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to list cameras: {e}")
 
@@ -340,6 +342,20 @@ def _stop_single_stream(index: int) -> None:
         stream = _camera_streams.pop(index, None)
     if stream:
         stream._stop()
+
+
+def get_latest_frame(index: int) -> bytes | None:
+    """Return the most recent JPEG frame buffered for a camera, or None.
+
+    Reads from the existing shared MJPEG stream WITHOUT opening a second
+    capture or incrementing the client count — so consumers like the Agent
+    Harness OCR endpoint can analyze whatever the live feed is already
+    showing without conflicting with it. Returns None if no stream is
+    currently running for this index (i.e. the feed isn't open).
+    """
+    with _streams_lock:
+        stream = _camera_streams.get(index)
+    return stream.frame if stream else None
 
 
 @router.post("/cameras/streams/stop")

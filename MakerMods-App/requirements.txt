@@ -18,3 +18,14 @@ feetech-servo-sdk>=1.0.0
 
 # Qualia Studios SDK (cloud-based policy training)
 qualia-sdk
+
+# Agent Harness — on-frame text detection (OCR).
+# RapidOCR runs on ONNXRuntime (CPU): pip-only, cross-platform, no PyTorch or
+# system Tesseract binary. Install with --no-deps so it does NOT pull in full
+# opencv-python (it would clobber opencv-python-headless above):
+#   pip install onnxruntime pyclipper shapely
+#   pip install --no-deps rapidocr-onnxruntime
+onnxruntime>=1.16.0
+rapidocr-onnxruntime>=1.4.0
+pyclipper>=1.3.0
+shapely>=2.0.0

@@ -69,6 +69,7 @@ from backend.api import (
     calibration,
     config,
     debug,
+    harness,
     huggingface,
     inference,
     recording,
@@ -89,6 +90,7 @@ app.include_router(huggingface.router, prefix="/api/huggingface", tags=["hugging
 app.include_router(system.router, prefix="/api/system", tags=["system"])
 app.include_router(debug.router, prefix="/api/debug", tags=["debug"])
 app.include_router(training.router, prefix="/api/training", tags=["training"])
+app.include_router(harness.router, prefix="/api/harness", tags=["harness"])
 
 # WebSocket endpoints
 from backend.websockets.logs import router as websocket_router
@@ -98,14 +100,24 @@ app.include_router(websocket_router)
 app.include_router(base_control_ws_router)
 
 
-def run_server(host: str = "0.0.0.0", port: int = 8000):
+def run_server(host: str = "0.0.0.0", port: int = 8000, reload: bool = True):
     """Run the FastAPI server.
 
     Args:
         host: Host to bind to.
         port: Port to bind to.
+        reload: Auto-reload on backend code changes (dev default). This ensures an
+            edit never leaves a stale process serving old code. We watch only the
+            ``backend/`` directory so camera previews written to ``outputs/`` don't
+            trigger reloads. Reload requires passing the app as an import string.
     """
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(
+        "backend.main:app",
+        host=host,
+        port=port,
+        reload=reload,
+        reload_dirs=[str(Path(__file__).parent)],
+    )
 
 
 if __name__ == "__main__":

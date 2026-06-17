@@ -254,6 +254,28 @@ export const services = {
     await fetchAPI("/api/setup/cameras/streams/stop", { method: "POST" });
   },
 
+  // Agent Harness — detect text in the latest frame of a camera's live feed.
+  // The feed must be open (Harness renders the MJPEG stream) so a frame exists.
+  ocrCamera: async (
+    cameraIndex: number,
+    minScore = 0.5,
+  ): Promise<{
+    camera_index: number;
+    available: boolean;
+    width: number;
+    height: number;
+    items: Array<{
+      text: string;
+      score: number | null;
+      box: Array<[number, number]>;
+    }>;
+    text: string;
+  }> => {
+    return fetchAPI(
+      `/api/harness/ocr/${cameraIndex}?min_score=${minScore}`,
+    );
+  },
+
   clearCache: async (repoId: string): Promise<void> => {
     if (USE_MOCK) return;
     await fetchAPI(`/api/recording/cache?repo_id=${encodeURIComponent(repoId)}`, {
