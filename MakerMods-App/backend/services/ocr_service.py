@@ -30,6 +30,30 @@ def _get_ocr() -> Any:
     return _ocr
 
 
+def read_text_from_image(img, min_score: float = 0.5) -> list[dict]:
+    """Detect text in a decoded BGR image (numpy array).
+
+    Returns a list of {text, score, box} kept at or above ``min_score``, where
+    ``box`` is four [x, y] corner points in this image's pixel space. Used both
+    by the JPEG entry point below and by the library's local detector (which
+    OCRs rotated copies of a shelf photo).
+    """
+    result, _ = _get_ocr()(img)
+    items: list[dict] = []
+    for box, text, score in result or []:
+        s = float(score) if score is not None else None
+        if s is not None and s < min_score:
+            continue
+        items.append(
+            {
+                "text": text,
+                "score": s,
+                "box": [[float(x), float(y)] for x, y in box],
+            }
+        )
+    return items
+
+
 def read_text_from_jpeg(
     jpeg_bytes: bytes, min_score: float = 0.5
 ) -> tuple[list[dict], int, int]:
@@ -47,20 +71,7 @@ def read_text_from_jpeg(
         return [], 0, 0
 
     height, width = img.shape[:2]
-    result, _ = _get_ocr()(img)
-    items: list[dict] = []
-    for box, text, score in result or []:
-        s = float(score) if score is not None else None
-        if s is not None and s < min_score:
-            continue
-        items.append(
-            {
-                "text": text,
-                "score": s,
-                "box": [[float(x), float(y)] for x, y in box],
-            }
-        )
-
+    items = read_text_from_image(img, min_score)
     # Order by vertical position so the card reads like the scene (top to bottom).
     items.sort(key=lambda it: min(p[1] for p in it["box"]) if it["box"] else 0.0)
     return items, int(width), int(height)

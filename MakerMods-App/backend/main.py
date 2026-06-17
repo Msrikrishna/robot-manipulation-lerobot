@@ -50,6 +50,9 @@ async def health_check():
 async def startup_event():
     """Initialize services on startup."""
     print("LeRobot Web UI starting...")
+    # Ensure the Agent Harness library catalog (SQLite) exists.
+    from backend.services.library_db import init_db
+    init_db()
 
 
 @app.on_event("shutdown")
@@ -72,6 +75,7 @@ from backend.api import (
     harness,
     huggingface,
     inference,
+    library,
     recording,
     setup,
     system,
@@ -91,6 +95,7 @@ app.include_router(system.router, prefix="/api/system", tags=["system"])
 app.include_router(debug.router, prefix="/api/debug", tags=["debug"])
 app.include_router(training.router, prefix="/api/training", tags=["training"])
 app.include_router(harness.router, prefix="/api/harness", tags=["harness"])
+app.include_router(library.router, prefix="/api/library", tags=["library"])
 
 # WebSocket endpoints
 from backend.websockets.logs import router as websocket_router
