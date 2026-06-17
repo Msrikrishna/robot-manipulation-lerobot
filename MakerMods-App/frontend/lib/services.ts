@@ -254,6 +254,156 @@ export const services = {
     await fetchAPI("/api/setup/cameras/streams/stop", { method: "POST" });
   },
 
+  // Agent Harness — detect text in the latest frame of a camera's live feed.
+  // The feed must be open (Harness renders the MJPEG stream) so a frame exists.
+  ocrCamera: async (
+    cameraIndex: number,
+    minScore = 0.5,
+  ): Promise<{
+    camera_index: number;
+    available: boolean;
+    width: number;
+    height: number;
+    items: Array<{
+      text: string;
+      score: number | null;
+      box: Array<[number, number]>;
+    }>;
+    text: string;
+  }> => {
+    return fetchAPI(
+      `/api/harness/ocr/${cameraIndex}?min_score=${minScore}`,
+    );
+  },
+
+  // Libraries: named collections, each with its own catalog and shelves.
+  listLibraries: async (): Promise<
+    Array<{ id: number; name: string }>
+  > => {
+    return fetchAPI(`/api/library/libraries`);
+  },
+
+  createLibrary: async (
+    name: string,
+  ): Promise<{ id: number; name: string }> => {
+    return fetchAPI(`/api/library/libraries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  renameLibrary: async (
+    libraryId: number,
+    name: string,
+  ): Promise<{ id: number; name: string }> => {
+    return fetchAPI(`/api/library/libraries/${libraryId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  deleteLibrary: async (libraryId: number): Promise<void> => {
+    await fetchAPI(`/api/library/libraries/${libraryId}`, { method: "DELETE" });
+  },
+
+  // Analyze a captured screenshot for books and update the library's catalog.
+  scanLibraryImage: async (
+    libraryId: number,
+    image: Blob,
+    location?: string,
+  ): Promise<{
+    available: boolean;
+    detected_count: number;
+    shelf_ids: number[];
+    items: Array<{
+      title: string;
+      author: string | null;
+      box: number[];
+      shelf_id: number;
+      shelf_index: number;
+    }>;
+  }> => {
+    const form = new FormData();
+    form.append("file", image, "screenshot.jpg");
+    form.append("library_id", String(libraryId));
+    if (location) form.append("location", location);
+    return fetchAPI(`/api/library/scan`, { method: "POST", body: form });
+  },
+
+  getLibraryCatalog: async (
+    libraryId: number,
+  ): Promise<
+    Array<{
+      id: number;
+      title: string;
+      author: string | null;
+      shelf_id: number | null;
+      shelf_index: number | null;
+    }>
+  > => {
+    return fetchAPI(`/api/library/catalog?library_id=${libraryId}`);
+  },
+
+  // Manually add books (title + optional author, no shelf). Returns the catalog.
+  addLibraryBooks: async (
+    libraryId: number,
+    books: Array<{ title: string; author?: string | null }>,
+  ): Promise<
+    Array<{
+      id: number;
+      title: string;
+      author: string | null;
+      shelf_id: number | null;
+      shelf_index: number | null;
+    }>
+  > => {
+    return fetchAPI(`/api/library/books?library_id=${libraryId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(books),
+    });
+  },
+
+  updateLibraryBook: async (
+    bookId: number,
+    title: string,
+    author: string | null,
+  ): Promise<void> => {
+    await fetchAPI(`/api/library/books/${bookId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, author }),
+    });
+  },
+
+  deleteLibraryBook: async (bookId: number): Promise<void> => {
+    await fetchAPI(`/api/library/books/${bookId}`, { method: "DELETE" });
+  },
+
+  getLibraryShelves: async (
+    libraryId: number,
+  ): Promise<
+    Array<{
+      id: number;
+      label: string | null;
+      location: string | null;
+      updated_at: string | null;
+      books: Array<{
+        id: number;
+        title: string;
+        author: string | null;
+        shelf_id: number;
+        shelf_index: number;
+        last_seen_location: string | null;
+        last_seen_at: string | null;
+      }>;
+    }>
+  > => {
+    return fetchAPI(`/api/library/shelves?library_id=${libraryId}`);
+  },
+
   clearCache: async (repoId: string): Promise<void> => {
     if (USE_MOCK) return;
     await fetchAPI(`/api/recording/cache?repo_id=${encodeURIComponent(repoId)}`, {
